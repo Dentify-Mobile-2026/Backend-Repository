@@ -26,7 +26,7 @@ param(
 $ErrorActionPreference = "Continue"
 
 if (-not $CorsAllowedOrigins) {
-    $CorsAllowedOrigins = "https://dentify-mobile-2026.github.io,https://$AppName.azurewebsites.net,http://localhost:[*],http://127.0.0.1:[*]"
+    $CorsAllowedOrigins = "https://dentifymobile2026.web.app,https://dentifymobile2026.firebaseapp.com,https://dentify-mobile-2026.github.io,https://$AppName.azurewebsites.net,http://localhost:[*],http://127.0.0.1:[*]"
 }
 
 function Invoke-Step {
