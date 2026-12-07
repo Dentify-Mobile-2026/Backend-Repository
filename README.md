@@ -150,3 +150,79 @@ $env:DB_URL = "jdbc:mysql://localhost:3306/dentify_it?createDatabaseIfNotExist=t
 - Usa una base de pruebas en `DB_URL`, **nunca `dentify`**.
 - Cada clase de integración trabaja en su propia base temporal `dentify_it_<clase>` (`@IsolatedTestDatabase`): se recrea vacía al empezar y se elimina sola al terminar la clase, aunque alguna prueba falle.
 - Esas utilidades solo aceptan nombres `dentify_it_<a-z0-9_>`. Rechazan `dentify`, las bases del sistema y la base de `DB_URL` antes de conectarse, así que nunca pueden borrarlas.
+
+---
+
+## ☁️ Despliegue en Azure App Service (Referencia)
+
+El despliegue productivo de la API se realizó en **Azure App Service (Linux · Java 17)** conectado a una base **MySQL 8.x externa** (Aiven, con SSL obligatorio), automatizado con el script [`deploy-azure.ps1`](deploy-azure.ps1).
+
+### 1. Arquitectura y recursos en Azure
+- **Resource Group:** `rg-dentify` (`eastus`)
+- **App Service Plan:** `plan-dentify` (Linux, SKU `B1` Basic)
+- **Web App:** `dentify-api-upc` (`JAVA:17-java17`, puerto `8080`)
+- **Base de datos externa:** MySQL administrado con `sslMode=REQUIRED`
+
+### 2. Requisitos previos
+1. **Azure CLI** instalado y sesión iniciada (`az login`).
+2. **Java JDK 17** disponible en `JAVA_HOME`.
+3. Instancia **MySQL** externa activa y accesible por TCP desde Azure.
+
+### 3. Despliegue automatizado con `deploy-azure.ps1`
+Desde la carpeta `Backend`:
+```powershell
+.\deploy-azure.ps1 `
+  -AppName "dentify-api-upc" `
+  -DbHost "<HOST_MYSQL>" `
+  -DbPort 19848 `
+  -DbName "<NOMBRE_BD>" `
+  -DbUsername "<USUARIO_MYSQL>" `
+  -DbPassword "<PASSWORD_MYSQL>"
+```
+
+### 4. Pasos manuales equivalentes (`az` CLI)
+Lo que ejecuta internamente `deploy-azure.ps1` es:
+
+1. **Verificar conectividad TCP a MySQL:**
+   ```powershell
+   Test-NetConnection -ComputerName "<HOST_MYSQL>" -Port 19848
+   ```
+2. **Crear Resource Group, App Service Plan y Web App:**
+   ```powershell
+   az group create --name rg-dentify --location eastus
+   az appservice plan create --name plan-dentify --resource-group rg-dentify --location eastus --sku B1 --is-linux
+   az webapp create --resource-group rg-dentify --plan plan-dentify --name dentify-api-upc --runtime "JAVA:17-java17"
+   az webapp config set --name dentify-api-upc --resource-group rg-dentify --always-on true
+   ```
+3. **Configurar variables de entorno en Azure (`App Settings`):**
+   ```powershell
+   az webapp config appsettings set --resource-group rg-dentify --name dentify-api-upc --settings `
+     DB_URL="jdbc:mysql://<HOST_MYSQL>:19848/<NOMBRE_BD>?sslMode=REQUIRED&serverTimezone=America/Lima" `
+     DB_USERNAME="<USUARIO_MYSQL>" `
+     DB_PASSWORD="<PASSWORD_MYSQL>" `
+     JWT_SECRET="<SECRETO_JWT_MIN_32_CHARS>" `
+     PORT="8080" `
+     WEBSITES_PORT="8080" `
+     SWAGGER_ENABLED="true" `
+     CORS_ALLOWED_ORIGINS="https://dentifymobile2026.web.app,https://dentifymobile2026.firebaseapp.com,https://dentify-mobile-2026.github.io,https://dentify-api-upc.azurewebsites.net,http://localhost:[*],http://127.0.0.1:[*]"
+   ```
+4. **Compilar el `.jar` y desplegar vía OneDeploy:**
+   ```powershell
+   .\mvnw.cmd clean package -DskipTests
+   az webapp deploy --resource-group rg-dentify --name dentify-api-upc --src-path target\Dentify-0.0.1-SNAPSHOT.jar --type jar
+   ```
+   *(Si la subida tarda por el tamaño del `.jar`, añadir `--async true --timeout 300`.)*
+
+### 5. Verificación y limpieza de recursos
+- **Validar endpoints una vez arriba:**
+  - `GET https://<AppName>.azurewebsites.net/health` → `{"status":"UP","database":"UP"}`
+  - `GET https://<AppName>.azurewebsites.net/swagger-ui/index.html`
+- **Pausar o reducir costos sin borrar:**
+  ```powershell
+  az webapp stop --name dentify-api-upc --resource-group rg-dentify
+  az appservice plan update --name plan-dentify --resource-group rg-dentify --sku F1
+  ```
+- **Eliminar completamente el servicio de Azure:**
+  ```powershell
+  az group delete --name rg-dentify --yes
+  ```
